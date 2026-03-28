@@ -130,18 +130,53 @@ def main():
         else:
             # 无封面时选择【无封面】（默认是单图，预览会报错）
             log.info("\n【Step 7】未提供封面，选择【无封面】模式...")
-            page.evaluate("""() => {
+            result = page.evaluate("""() => {
                 const radios = document.querySelectorAll('.article-cover-radio-group input[type="radio"]');
                 for (const r of radios) {
                     if (r.value === '1') {
+                        // 找到父级 label 上的 React onClick
+                        const label = r.closest('label');
+                        if (!label) return 'label not found';
+                        const key = Object.keys(label).find(k => k.startsWith('__reactEventHandlers'));
+                        if (key && label[key] && label[key].onClick) {
+                            label[key].onClick({
+                                type: 'click',
+                                target: r,
+                                currentTarget: label,
+                                preventDefault: () => {},
+                                stopPropagation: () => {}
+                            });
+                            return 'ok';
+                        }
+                        // fallback: 直接 click
                         r.click();
-                        return true;
+                        return 'fallback click';
                     }
                 }
-                return false;
+                return 'radio not found';
             }""")
+            log.info(f"  无封面选择结果: {result}")
             human_delay(0.5, 1)
-            log.info("✅ 已选择【无封面】")
+
+            # 验证是否选中
+            checked = page.evaluate("""() => {
+                const radios = document.querySelectorAll('.article-cover-radio-group input[type="radio"]');
+                for (const r of radios) {
+                    if (r.checked) return r.value;
+                }
+                return null;
+            }""")
+            if checked == '1':
+                log.info("✅ 已选择【无封面】")
+            else:
+                log.warning(f"⚠️ 无封面未选中成功（当前 value={checked}），尝试直接 JS click...")
+                page.evaluate("""() => {
+                    const radios = document.querySelectorAll('.article-cover-radio-group input[type="radio"]');
+                    for (const r of radios) {
+                        if (r.value === '1') { r.click(); break; }
+                    }
+                }""")
+                human_delay(0.5, 1)
 
         # Step 8: 预览并发布
         if need_preview or need_publish:
