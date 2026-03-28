@@ -19,7 +19,6 @@ from common import (
     human_mouse_move_to_element,
     human_drift,
     human_type,
-    remove_zero_width_chars,
     extract_title_from_filename,
     save_debug_screenshot,
     title_from_docx,
@@ -138,46 +137,32 @@ def _find_import_button(page):
     """
     查找【文档导入】图标
 
-    TODO: 待用户提供发布页面【文档导入】图标的 HTML 代码片段后，更新选择器。
-    当前使用常见选择器做初步探测。
+    HTML 结构：
+      <div class="syl-toolbar-tool doc-import static">
+        <div style="position: relative;">
+          <button class="syl-toolbar-button" type="button">
+            <svg>...</svg>
+          </button>
+        </div>
+      </div>
+
+    选择器：.doc-import button
     """
-    # 常见候选选择器（按优先级）
     selectors = [
-        # 头条发布页常见结构
-        '[data-type="import"]',
-        '.import-file-btn',
-        '[title*="导入"]',
-        '[aria-label*="导入"]',
-        '.tool-item:has-text("导入")',
-        # SVG 图标类
-        'svg + span:has-text("导入")',
-        'span:has-text("文档导入")',
+        '.doc-import button',            # 主选：精确匹配
+        '.syl-toolbar-tool.doc-import button',  # 备选：更完整路径
     ]
 
     for sel in selectors:
         try:
             el = page.locator(sel).first
-            if el.count() > 0 and el.is_visible(timeout=1000):
+            if el.count() > 0 and el.is_visible(timeout=2000):
                 log.info(f"✅ 找到文档导入按钮: {sel}")
                 return el
         except Exception:
             continue
 
-    # 降级：遍历工具栏元素，查找含"导入"文本的
-    try:
-        elements = page.locator('.toolbar button, .editor-toolbar button, [class*="tool"]')
-        for i in range(min(elements.count(), 20)):
-            el = elements.nth(i)
-            try:
-                text = remove_zero_width_chars(el.inner_text(timeout=500))
-                if '导入' in text:
-                    log.info(f"✅ 找到文档导入按钮（遍历）: {text}")
-                    return el
-            except Exception:
-                continue
-    except Exception:
-        pass
-
+    log.error("❌ 所有选择器均未找到文档导入按钮")
     return None
 
 
