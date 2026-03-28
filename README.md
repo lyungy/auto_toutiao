@@ -24,10 +24,13 @@ auto_toutiao/
 
 ```bash
 # 基础用法
-python3 scripts/main.py -f data/article.docx
+python3 scripts/main.py -f data/test-article.docx
+
+# 带封面图
+python3 scripts/main.py -f data/test-article.docx -c data/jf.jpeg
 
 # 完成后保持浏览器打开
-python3 scripts/main.py -f data/article.docx --wait
+python3 scripts/main.py -f data/test-article.docx -c data/jf.jpeg --wait
 ```
 
 ## 前置条件
@@ -44,10 +47,11 @@ playwright install chromium
 ## 发布流程
 
 1. 打开头条首页，检查登录状态
-2. 点击【发布作品】，进入发布页面（新标签页）
+2. 点击【发布作品】→ 悬停展开 → 点击【写文章】（新标签页）
 3. 点击【文档导入】图标，弹出上传浮层
 4. 上传 docx 文件，等待导入完成
 5. 打字机模式填写文章标题
+6. （可选）上传封面图（单图模式）
 
 ## 参考项目
 
