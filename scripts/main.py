@@ -58,7 +58,6 @@ def main():
         log.error("❌ 仅支持 .docx 格式")
         return 1
 
-    # 验证封面文件
     if cover_path and not os.path.exists(cover_path):
         log.error(f"❌ 封面文件不存在: {cover_path}")
         return 1
@@ -72,7 +71,7 @@ def main():
             log.error("❌ 连接浏览器失败")
             return 1
 
-        # Step 2: 获取或创建页面
+        # Step 2: 获取页面
         log.info("\n【Step 2】获取页面...")
         page = browser.get_page()
         if not page:
@@ -86,23 +85,19 @@ def main():
         if is_publish_page_url(current_url):
             log.info("✅ 已经在发布页面，跳过导航步骤")
         else:
-            # 打开头条首页
             log.info("\n【Step 3】打开头条首页...")
             if not browser.open_home():
                 log.error("❌ 打开页面失败")
                 return 1
 
-            # Step 4: 检查登录状态
             log.info("\n【Step 4】检查登录状态...")
             login_result = check_login_status(page)
             if not login_result['logged_in']:
                 log.error(f"❌ {login_result['message']}")
                 log.error("⚠️ 请先在浏览器中登录头条，然后重新运行程序")
                 return 1
-
             log.info(f"✅ {login_result['message']}")
 
-            # Step 5: 导航到发布页面
             log.info("\n【Step 5】点击【发布作品】，进入发布页面...")
             success, new_page = navigate_to_publish(page)
             if not success:
@@ -113,35 +108,46 @@ def main():
                 browser.page = new_page
             log.info("✅ 成功进入发布页面")
 
-        # Step 6: 导入文档并填写标题
-        log.info("\n【Step 6】导入文档并填写标题...")
+        # Step 6: 无封面 → 先选【无封面】（在导入文档前，避免验证拦截）
+        if not cover_path:
+            log.info("\n【Step 6】未提供封面，选择【无封面】模式...")
+            page.evaluate("""() => {
+                const el = document.querySelector('.article-cover-radio-group');
+                if (el) el.scrollIntoView({ behavior: 'instant', block: 'center' });
+            }""")
+            human_delay(1, 2)
+            try:
+                page.locator('.article-cover-radio-group label.byte-radio:nth-child(3)').first.click(timeout=5000)
+                human_delay(0.5, 1)
+                checked = page.evaluate("""() => {
+                    const r = document.querySelector('.article-cover-radio-group label.byte-radio:nth-child(3) .byte-radio-inner');
+                    return r ? r.classList.contains('checked') : false;
+                }""")
+                if checked:
+                    log.info("✅ 已选择【无封面】")
+                else:
+                    log.warning("⚠️ 无封面未选中，继续...")
+            except Exception as e:
+                log.warning(f"⚠️ 选择无封面异常: {e}")
+
+        # Step 7: 导入文档并填写标题
+        log.info("\n【Step 7】导入文档并填写标题...")
         if not import_document_and_fill_title(page, docx_path):
             log.error("❌ 导入文档或填写标题失败")
             return 1
         log.info("✅ 文档导入成功，标题已填写")
 
-        # Step 7: 封面处理
+        # Step 8: 上传封面图（可选）
         if cover_path:
-            log.info("\n【Step 7】上传封面图...")
+            log.info("\n【Step 8】上传封面图...")
             if not upload_cover(page, cover_path):
                 log.error("❌ 上传封面图失败")
                 return 1
             log.info("✅ 封面图上传成功")
-        else:
-            # 无封面时选择【无封面】（默认是单图，预览会报错）
-            log.info("\n【Step 7】未提供封面，选择【无封面】模式...")
-            try:
-                no_cover_label = page.locator('.article-cover-radio-group label:nth-child(3)').first
-                no_cover_label.scroll_into_view_if_needed()
-                no_cover_label.click(timeout=5000)
-                log.info("✅ 已选择【无封面】")
-            except Exception as e:
-                log.error(f"❌ 选择无封面失败: {e}")
-                save_debug_screenshot(page, "no_cover_failed")
 
-        # Step 8: 预览并发布
+        # Step 9: 预览并发布
         if need_preview or need_publish:
-            log.info("\n【Step 8】预览并发布...")
+            log.info("\n【Step 9】预览并发布...")
             if not preview_and_publish(page, need_preview=need_preview, need_publish=need_publish):
                 log.error("❌ 预览/发布失败")
                 return 1
