@@ -2,8 +2,10 @@
 """
 交互点1：检查头条登录状态
 
-检测 .user-icon 元素是否存在且包含用户昵称。
-登录后 HTML 结构：.user-icon > a > img + span(昵称)
+检测策略（多条件，任一命中即已登录）：
+  1. .user-icon span 有昵称文本（用户提供的 HTML 结构）
+  2. 存在"发布作品"按钮（仅登录后显示）
+  3. 存在"退出登录"链接（仅登录后显示）
 """
 
 import sys
@@ -18,20 +20,10 @@ def check_login_status(page):
     """
     检查头条是否已登录
 
-    登录后 HTML：
-      <div class="user-icon">
-        <a ...><img ... alt="昵称"><span>昵称</span></a>
-      </div>
-
-    Args:
-        page: Playwright Page 对象
-
-    Returns:
-        dict: { 'logged_in': bool, 'message': str, 'nickname': str }
+    用 JS 检测多个登录标识，任一命中即判定已登录。
     """
     log.info("🔍 检查登录状态...")
 
-    # 等待页面 DOM 加载完成
     try:
         page.wait_for_load_state('domcontentloaded', timeout=8000)
     except Exception:
@@ -40,34 +32,55 @@ def check_login_status(page):
 
     log.info(f"🌐 当前 URL: {page.url}")
 
-    # 多次重试查找 .user-icon（头条 JS 渲染可能有延迟）
     for attempt in range(1, 4):
         try:
-            user_icon = page.locator('.user-icon').first
-            if user_icon.count() > 0 and user_icon.is_visible(timeout=5000):
-                log.info(f"✅ 找到登录标识: .user-icon（第{attempt}次尝试）")
+            result = page.evaluate("""() => {
+                // 条件1: .user-icon span 有昵称
+                const span = document.querySelector('.user-icon span');
+                if (span && span.textContent.trim()) {
+                    return { login: true, method: 'user-icon-span', nickname: span.textContent.trim() };
+                }
 
-                # 尝试获取昵称
-                nickname = None
-                try:
-                    nickname_el = page.locator('.user-icon span').first
-                    if nickname_el.count() > 0:
-                        raw_nickname = nickname_el.inner_text(timeout=3000)
-                        nickname = remove_zero_width_chars(raw_nickname)
-                except Exception as e:
-                    log.warning(f"⚠️ 获取昵称失败: {str(e)}")
+                // 条件2: 存在"发布作品"按钮（aria-label）
+                const pubBtn = document.querySelector('[aria-label="发布作品"], .publisher-icon');
+                if (pubBtn) {
+                    // 尝试从按钮内的 img alt 获取昵称
+                    const img = pubBtn.querySelector('img');
+                    const nickname = img ? img.alt : null;
+                    return { login: true, method: 'publish-btn', nickname: nickname };
+                }
 
-                msg = f'已登录，账号：{nickname}' if nickname else '已登录（未获取到昵称）'
+                // 条件3: 存在"退出登录"链接
+                const logout = document.querySelector('a[href*="logout"], a:has(> span)');
+                if (logout && logout.textContent.includes('退出')) {
+                    return { login: true, method: 'logout-link', nickname: null };
+                }
+
+                // 条件4: 检查页面中是否有用户名文字（从右侧面板）
+                const userInfo = document.querySelector('.user-name, [class*="user-nick"], [class*="nickname"]');
+                if (userInfo && userInfo.textContent.trim()) {
+                    return { login: true, method: 'user-info', nickname: userInfo.textContent.trim() };
+                }
+
+                return { login: false, method: null, nickname: null };
+            }""")
+
+            log.info(f"  检测结果 (第{attempt}次): method={result.get('method')}, nickname={result.get('nickname')}")
+
+            if result['login']:
+                nickname = remove_zero_width_chars(result['nickname']) if result['nickname'] else None
+                msg = f'已登录，账号：{nickname}' if nickname else f'已登录（检测方式: {result["method"]}）'
+                log.info(f"✅ {msg}")
                 return {'logged_in': True, 'message': msg, 'nickname': nickname}
+
         except Exception as e:
             log.warning(f"⚠️ 第{attempt}次检测异常: {str(e)}")
 
         if attempt < 3:
-            log.info(f"⏳ 等待 2s 后重试...")
+            log.info("⏳ 等待 2s 后重试...")
             human_delay(2, 2)
 
-    # 未找到登录标识
-    log.warning("⚠️ 3 次尝试均未找到 .user-icon，判定为未登录")
+    log.warning("⚠️ 判定为未登录")
     save_debug_screenshot(page, "not_logged_in")
 
     return {

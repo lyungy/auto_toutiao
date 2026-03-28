@@ -114,8 +114,29 @@ def _find_write_article(page):
     """
     查找下拉菜单中的【写文章】
 
-    HTML：<a role="menuitem" tabindex="-1">写文章</a>
+    HTML：<div class="publish-list"><a role="menuitem">写文章</a></div>
+
+    注意：下拉菜单用 CSS 动画控制显示，Playwright is_visible 可能返回 False。
+    用 JS querySelectorAll 查找，绕过可见性检查。
     """
+    # 优先：JS 直接查 DOM（不依赖可见性）
+    try:
+        el = page.evaluate("""() => {
+            const links = document.querySelectorAll('.publish-list a, [role="menuitem"]');
+            for (const link of links) {
+                if (link.textContent.trim() === '写文章') {
+                    return link;
+                }
+            }
+            return null;
+        }""")
+        if el:
+            log.info("✅ 找到写文章入口 (JS)")
+            return page.locator('.publish-list a:has-text("写文章"), [role="menuitem"]:has-text("写文章")').first
+    except Exception:
+        pass
+
+    # 降级：Playwright locator + force
     selectors = [
         '.publish-list a:has-text("写文章")',
         '[role="menuitem"]:has-text("写文章")',
@@ -123,11 +144,13 @@ def _find_write_article(page):
     for sel in selectors:
         try:
             el = page.locator(sel).first
-            if el.count() > 0 and el.is_visible(timeout=2000):
+            if el.count() > 0:
                 log.info(f"✅ 找到写文章入口: {sel}")
                 return el
         except Exception:
             continue
+
+    log.error("❌ 未找到写文章入口")
     return None
 
 
@@ -147,7 +170,7 @@ def _click_and_get_new_tab(page, element):
     # 主方案：expect_page
     try:
         with context.expect_page(timeout=15000) as new_page_info:
-            element.click()
+            element.click(force=True)  # force=True 绕过可见性检查（下拉菜单 CSS 动画）
 
         new_page = new_page_info.value
         log.info(f"✅ 捕获新标签页: {new_page.url}")
