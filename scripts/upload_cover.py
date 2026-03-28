@@ -39,6 +39,7 @@ from common import (
     human_delay,
     human_mouse_move_to_element,
     human_drift,
+    scroll_to_element,
     save_debug_screenshot,
     log,
 )
@@ -79,6 +80,10 @@ def upload_cover(page, cover_path):
         save_debug_screenshot(page, "cover_add_not_found")
         return False
 
+    # 滚动到封面区域（页面较长，需要先滚动）
+    scroll_to_element(page, '.article-cover-add')
+    human_delay(0.5, 1)
+
     human_mouse_move_to_element(page, add_btn)
     human_delay(0.3, 0.6)
 
@@ -88,7 +93,7 @@ def upload_cover(page, cover_path):
 
     # ========== Step 3: 等待 file input 并上传 ==========
     log.info("⏳ 等待文件上传入口...")
-    file_input = _wait_for_cover_file_input(page, timeout=5000)
+    file_input = _wait_for_cover_file_input(page, timeout=8000)
     if not file_input:
         log.error("❌ 未找到封面文件上传入口")
         save_debug_screenshot(page, "cover_file_input_not_found")
@@ -158,30 +163,32 @@ def _wait_for_cover_file_input(page, timeout=5000):
     """
     等待封面 file input 出现
 
-    点击上传区域后动态创建，父元素 class: btn-upload-handle upload-handler
+    点击 .article-cover-add 后弹出上传模态框：
+      <div class="upload-btn byte-btn ...">
+        <div class="btn-upload-handle upload-handler">
+          <input type="file" accept="image/*">
+        </div>
+        <span>上传图片</span>
+      </div>
+
+    选择器：.btn-upload-handle input[type="file"]
     """
     import time as _time
     deadline = _time.time() + timeout / 1000
 
     while _time.time() < deadline:
-        try:
-            result = page.evaluate("""() => {
-                const inputs = document.querySelectorAll('input[type="file"][accept*="image"]');
-                for (const inp of inputs) {
-                    const parent = inp.parentElement;
-                    if (parent && parent.className.includes('btn-upload-handle')) {
-                        return true;
-                    }
-                }
-                return false;
-            }""")
-            if result:
-                el = page.locator('.btn-upload-handle input[type="file"]').first
+        selectors = [
+            '.btn-upload-handle input[type="file"]',
+            'input[type="file"][accept*="image"]',
+        ]
+        for sel in selectors:
+            try:
+                el = page.locator(sel).first
                 if el.count() > 0:
-                    log.info("✅ 找到封面文件上传入口")
+                    log.info(f"✅ 找到封面文件上传入口: {sel}")
                     return el
-        except Exception:
-            pass
+            except Exception:
+                continue
         human_delay(0.3, 0.5)
 
     return None
