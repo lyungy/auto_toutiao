@@ -86,21 +86,36 @@ def _scroll_preview(page):
     log.info("  📜 在预览 iframe 中滚动...")
 
     try:
-        # 获取 iframe
+        # 获取 iframe ElementHandle → content_frame
         iframe_el = page.locator('.preview-article-article iframe, .preview-article-wrapper iframe').first
         if iframe_el.count() == 0:
             log.warning("⚠️ 未找到预览 iframe")
             return
 
-        frame = iframe_el.content_frame
-        if not frame:
-            log.warning("⚠️ 无法获取 iframe 内容")
+        handle = iframe_el.element_handle(timeout=5000)
+        if not handle:
+            log.warning("⚠️ 无法获取 iframe element handle")
             return
 
+        frame = handle.content_frame()
+        if not frame:
+            log.warning("⚠️ 无法获取 iframe 内容 frame")
+            return
+
+        # 等待 iframe 加载
+        try:
+            frame.wait_for_load_state('domcontentloaded', timeout=10000)
+        except Exception:
+            pass
+        human_delay(2, 3)
+
         # 获取内容高度
-        scroll_height = frame.evaluate("document.body.scrollHeight")
-        viewport_height = frame.evaluate("window.innerHeight")
-        log.info(f"  内容高度: {scroll_height}px, 视口高度: {viewport_height}px")
+        scroll_height = frame.evaluate("document.body ? document.body.scrollHeight : 0")
+        log.info(f"  内容高度: {scroll_height}px")
+
+        if scroll_height <= 0:
+            log.warning("⚠️ iframe 内容高度为 0，跳过滚动")
+            return
 
         # 分段滚动，模拟人类阅读行为
         current = 0
@@ -109,11 +124,7 @@ def _scroll_preview(page):
             scroll_to = min(current + step, scroll_height)
             frame.evaluate(f"window.scrollTo(0, {scroll_to})")
             current = scroll_to
-
-            # 随机停留时间（模拟阅读）
-            pause = random.uniform(0.5, 2.0)
-            time.sleep(pause)
-
+            time.sleep(random.uniform(0.5, 2.0))
             step = random.randint(200, 400)
 
         log.info(f"  ✅ 滚动完成，共 {scroll_height}px")

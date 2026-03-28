@@ -120,13 +120,28 @@ def main():
             return 1
         log.info("✅ 文档导入成功，标题已填写")
 
-        # Step 7: 上传封面图（可选）
+        # Step 7: 封面处理
         if cover_path:
             log.info("\n【Step 7】上传封面图...")
             if not upload_cover(page, cover_path):
                 log.error("❌ 上传封面图失败")
                 return 1
             log.info("✅ 封面图上传成功")
+        else:
+            # 无封面时选择【无封面】（默认是单图，预览会报错）
+            log.info("\n【Step 7】未提供封面，选择【无封面】模式...")
+            page.evaluate("""() => {
+                const radios = document.querySelectorAll('.article-cover-radio-group input[type="radio"]');
+                for (const r of radios) {
+                    if (r.value === '1') {
+                        r.click();
+                        return true;
+                    }
+                }
+                return false;
+            }""")
+            human_delay(0.5, 1)
+            log.info("✅ 已选择【无封面】")
 
         # Step 8: 预览并发布
         if need_preview or need_publish:
