@@ -1,0 +1,26 @@
+# 头条自动发布系统 - 配置文件
+
+browser:
+  # OpenClaw Browser CDP 地址
+  cdp_url: "http://127.0.0.1:18800"
+
+toutiao:
+  # 头条首页
+  home_url: "https://www.toutiao.com/"
+  home_domain: "toutiao.com"
+  # 发布页面 URL 前缀（用于新tab匹配）
+  publish_url_prefix: "https://mp.toutiao.com/profile_v4/graphic/publish"
+
+timing:
+  # 页面加载等待（秒）
+  page_load: [3, 5]
+  # 鼠标移动前延迟
+  mouse_hover: [0.3, 0.6]
+  # 文档上传后等待
+  doc_upload: [5, 8]
+
+debug:
+  # 出错时是否自动截图
+  screenshot_on_error: true
+  # 截图保存目录（相对于项目根目录）
+  screenshot_dir: "data/debug"

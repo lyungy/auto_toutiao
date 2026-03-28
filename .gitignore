@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+data/debug/*
+data/logs/*
+!data/debug/.gitkeep
+!data/logs/.gitkeep
