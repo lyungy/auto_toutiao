@@ -14,6 +14,7 @@ from check_login import check_login_status
 from navigate_to_publish import navigate_to_publish, is_publish_page_url
 from import_and_fill import import_document_and_fill_title
 from upload_cover import upload_cover
+from preview_publish import preview_and_publish
 
 
 def parse_args():
@@ -21,6 +22,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description='头条自动发布系统')
     parser.add_argument('--file', '-f', required=True, help='docx 文件路径')
     parser.add_argument('--cover', '-c', help='封面图片路径（可选，支持 JPEG/PNG）')
+    parser.add_argument('--preview', '-p', action='store_true', help='预览文章（模拟滚动阅读）')
+    parser.add_argument('--publish', '-pub', action='store_true', help='发布文章')
     parser.add_argument('--wait', '-w', action='store_true', help='完成后保持浏览器打开（等待手动中断）')
     return parser.parse_args()
 
@@ -34,11 +37,17 @@ def main():
     args = parse_args()
     docx_path = args.file
     cover_path = args.cover
+    need_preview = args.preview
+    need_publish = args.publish
     keep_open = args.wait
 
     log.info(f"📄 文章文件: {docx_path}")
     if cover_path:
         log.info(f"🖼️ 封面图片: {cover_path}")
+    if need_preview:
+        log.info("👁️ 预览: 是")
+    if need_publish:
+        log.info("🚀 发布: 是")
     print()
 
     if not os.path.exists(docx_path):
@@ -118,6 +127,13 @@ def main():
                 log.error("❌ 上传封面图失败")
                 return 1
             log.info("✅ 封面图上传成功")
+
+        # Step 8: 预览并发布
+        if need_preview or need_publish:
+            log.info("\n【Step 8】预览并发布...")
+            if not preview_and_publish(page, need_preview=need_preview, need_publish=need_publish):
+                log.error("❌ 预览/发布失败")
+                return 1
 
         # 完成
         print("\n" + "=" * 60)

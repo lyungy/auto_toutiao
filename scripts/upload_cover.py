@@ -84,10 +84,34 @@ def upload_cover(page, cover_path):
     file_input.set_input_files(abs_path)
     log.info(f"✅ 封面已提交: {os.path.basename(abs_path)}")
 
-    human_delay(3, 5)
+    # Step 5: 点击确认按钮
+    log.info("⏳ 等待并点击确认按钮...")
+    human_delay(1, 2)
+    _click_confirm(page)
+
+    human_delay(1, 2)
     save_debug_screenshot(page, "cover_after_upload")
     log.info("✅ 封面上传流程完成")
     return True
+
+
+def _click_confirm(page):
+    """点击上传确认按钮"""
+    selectors = [
+        'button[data-e2e="imageUploadConfirm-btn"]',
+        'button:has-text("确定")',
+    ]
+    for sel in selectors:
+        try:
+            btn = page.locator(sel).first
+            if btn.count() > 0 and btn.is_visible(timeout=3000):
+                btn.click()
+                log.info(f"✅ 已点击确认按钮: {sel}")
+                return True
+        except Exception:
+            continue
+    log.warning("⚠️ 未找到确认按钮")
+    return False
 
 
 def _find_file_input(page):
