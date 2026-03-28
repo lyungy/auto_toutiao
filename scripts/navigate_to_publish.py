@@ -18,7 +18,6 @@ from common import (
     human_delay,
     human_mouse_move_to_element,
     human_drift,
-    remove_zero_width_chars,
     save_debug_screenshot,
     TOUTIAO_PUBLISH_URL_PREFIX,
     log,
@@ -33,6 +32,11 @@ def is_publish_page_url(url):
 def navigate_to_publish(page):
     """
     从头条首页导航到发布页面
+
+    流程：
+      1. 悬停【发布作品】按钮 → 下拉菜单展开
+      2. 点击【写文章】→ 新tab打开发布页面
+      3. 监听新tab，取最新发布页
 
     Args:
         page: Playwright Page 对象
@@ -51,45 +55,79 @@ def navigate_to_publish(page):
         save_debug_screenshot(page, "publish_btn_not_found")
         return False, None
 
+    # ========== Step 2: 悬停展开下拉菜单 ==========
     human_mouse_move_to_element(page, publish_btn)
     human_delay(0.3, 0.6)
 
-    # ========== Step 2: 点击并监听新 tab ==========
-    return _click_and_get_new_tab(page, publish_btn)
+    publish_btn.hover()
+    log.info("✅ 已悬停【发布作品】")
+    # 等待下拉菜单展开
+    human_delay(0.6, 1.0)
+
+    # ========== Step 3: 点击【写文章】 ==========
+    write_article = _find_write_article(page)
+    if not write_article:
+        log.error("❌ 未找到【写文章】入口")
+        save_debug_screenshot(page, "write_article_not_found")
+        return False, None
+
+    human_mouse_move_to_element(page, write_article)
+    human_delay(0.3, 0.6)
+
+    # ========== Step 4: 点击并监听新 tab ==========
+    return _click_and_get_new_tab(page, write_article)
 
 
 def _find_publish_button(page):
-    """查找【发布作品】按钮"""
-    # 优先：文本精确匹配
+    """
+    查找【发布作品】按钮
+
+    HTML 结构：
+      <div aria-label="发布作品" class="publisher-icon" role="button">
+        <a rel="nofollow">发布作品</a>
+        <div class="publish-list">
+          <a role="menuitem">写文章</a>
+          ...
+        </div>
+      </div>
+
+    选择器：.publisher-icon[aria-label="发布作品"]
+    """
     selectors = [
-        'a:has-text("发布作品")',
-        'button:has-text("发布作品")',
-        'div:has-text("发布作品")',
+        '.publisher-icon[aria-label="发布作品"]',
+        '.publisher-icon',
     ]
     for sel in selectors:
         try:
             el = page.locator(sel).first
             if el.count() > 0 and el.is_visible(timeout=2000):
-                text = remove_zero_width_chars(el.inner_text(timeout=1000))
-                if '发布作品' in text:
-                    return el
+                log.info(f"✅ 找到发布作品按钮: {sel}")
+                return el
         except Exception:
             continue
 
-    # 降级：遍历顶部导航元素
-    try:
-        elements = page.locator('header a, nav a, .ttp-header a')
-        for i in range(min(elements.count(), 20)):
-            el = elements.nth(i)
-            try:
-                text = remove_zero_width_chars(el.inner_text(timeout=500))
-                if '发布' in text:
-                    return el
-            except Exception:
-                continue
-    except Exception:
-        pass
+    log.error("❌ 未找到发布作品按钮")
+    return None
 
+
+def _find_write_article(page):
+    """
+    查找下拉菜单中的【写文章】
+
+    HTML：<a role="menuitem" tabindex="-1">写文章</a>
+    """
+    selectors = [
+        '.publish-list a:has-text("写文章")',
+        '[role="menuitem"]:has-text("写文章")',
+    ]
+    for sel in selectors:
+        try:
+            el = page.locator(sel).first
+            if el.count() > 0 and el.is_visible(timeout=2000):
+                log.info(f"✅ 找到写文章入口: {sel}")
+                return el
+        except Exception:
+            continue
     return None
 
 
