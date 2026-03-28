@@ -167,11 +167,27 @@ def _find_import_button(page):
 
 
 def _find_file_input(page):
-    """查找文件上传 input"""
-    for sel in ['input[type="file"][accept*="docx"]', 'input[type="file"]']:
+    """
+    查找文件上传 input
+
+    HTML 结构：
+      <div class="upload-handler">
+        <button class="doc-import-btn"><span>选择文档</span></button>
+        <input type="file" accept="...docx...">
+      </div>
+
+    文件 input 在浮层 .doc-import-modal 内，直接用 accept 匹配。
+    """
+    selectors = [
+        '.doc-import-modal input[type="file"]',
+        'input[type="file"][accept*="docx"]',
+        'input[type="file"]',
+    ]
+    for sel in selectors:
         try:
             fi = page.locator(sel).first
             if fi.count() > 0:
+                log.info(f"✅ 找到文件上传入口: {sel}")
                 return fi
         except Exception:
             continue
@@ -182,19 +198,23 @@ def _find_title_input(page):
     """
     查找标题输入框
 
-    TODO: 待确认头条发布页标题框的实际选择器。
+    HTML 结构：
+      <div class="editor-title autofit-textarea-wrapper">
+        <pre class="autofit-textarea-content"></pre>
+        <textarea placeholder="请输入文章标题（2～30个字）" autocomplete="off"></textarea>
+      </div>
+
+    选择器：textarea[placeholder*="文章标题"]
     """
     selectors = [
-        'input[placeholder*="标题"]',
-        'textarea[placeholder*="标题"]',
-        '#title',
-        '.title-input',
-        '[data-type="title"]',
+        'textarea[placeholder*="文章标题"]',
+        '.editor-title textarea',
     ]
     for sel in selectors:
         try:
             inp = page.locator(sel).first
             if inp.count() > 0 and inp.is_visible(timeout=2000):
+                log.info(f"✅ 找到标题输入框: {sel}")
                 return inp
         except Exception:
             continue
@@ -206,15 +226,18 @@ def _find_title_input(page):
 # =====================================================================
 
 def _wait_for_upload_dialog(page, timeout=8000):
-    """等待上传浮层出现"""
+    """
+    等待上传浮层出现
+
+    HTML：浮层 class 为 "byte-modal doc-import-modal"
+    """
     selectors = [
-        '.weui-desktop-dialog:visible',
-        '.dialog:visible',
-        '[role="dialog"]:visible',
-        'input[type="file"]',
+        '.doc-import-modal',
+        '[role="dialog"]',
     ]
-    deadline = __import__('time').time() + timeout / 1000
-    while __import__('time').time() < deadline:
+    import time as _time
+    deadline = _time.time() + timeout / 1000
+    while _time.time() < deadline:
         for sel in selectors:
             try:
                 el = page.locator(sel).first
@@ -249,8 +272,8 @@ def _wait_for_upload_result(page, timeout=15000):
 
         # 检查浮层是否已关闭（通常意味着成功）
         try:
-            dialog = page.locator('[role="dialog"]:visible').first
-            if dialog.count() == 0:
+            dialog = page.locator('.doc-import-modal').first
+            if dialog.count() == 0 or not dialog.is_visible(timeout=300):
                 human_delay(0.3, 0.5)
                 return "success"
         except Exception:
@@ -262,13 +285,18 @@ def _wait_for_upload_result(page, timeout=15000):
 
 
 def _dismiss_dialog_if_present(page):
-    """仅在检测到浮层时才关闭"""
+    """
+    仅在检测到浮层时才关闭
+
+    关闭按钮：.byte-modal-close-icon
+    """
     try:
-        dialog = page.locator('[role="dialog"]:visible').first
+        dialog = page.locator('.doc-import-modal').first
         if dialog.count() == 0:
             return
 
-        for sel in ['.dialog-close', '.close-btn', 'button:has-text("关闭")', 'button:has-text("取消")']:
+        # 点击关闭按钮
+        for sel in ['.byte-modal-close-icon', '.doc-import-modal .byte-modal-close-icon']:
             try:
                 btn = page.locator(sel).first
                 if btn.count() > 0 and btn.is_visible(timeout=500):
