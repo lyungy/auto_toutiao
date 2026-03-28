@@ -113,7 +113,16 @@ def main():
             log.info("\n【Step 6】未提供封面，选择【无封面】模式...")
             page.evaluate("""() => {
                 const el = document.querySelector('.article-cover-radio-group');
-                if (el) el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                if (!el) return;
+                const rect = el.getBoundingClientRect();
+                const targetY = rect.top + window.scrollY - window.innerHeight / 3;
+                const startY = window.scrollY;
+                const steps = 8;
+                for (let i = 1; i <= steps; i++) {
+                    const t = i / steps;
+                    const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
+                    setTimeout(() => window.scrollTo(0, startY + (targetY - startY) * ease), i * 40);
+                }
             }""")
             human_delay(1, 2)
             try:

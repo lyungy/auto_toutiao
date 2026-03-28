@@ -16,7 +16,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import human_delay, save_debug_screenshot, log
+from common import human_delay, human_mouse_move_to_element, human_drift, save_debug_screenshot, log
 
 
 def upload_cover(page, cover_path):
@@ -29,16 +29,31 @@ def upload_cover(page, cover_path):
 
     abs_path = os.path.abspath(cover_path)
 
-    # Step 1: 滚动到封面区域
+    # Step 1: 滚动到封面区域（平滑滚动模拟人类）
     log.info("🔍 滚动到封面区域...")
     page.evaluate("""() => {
         const el = document.querySelector('.article-cover-add');
-        if (el) el.scrollIntoView({ behavior: 'instant', block: 'center' });
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const targetY = rect.top + window.scrollY - window.innerHeight / 3;
+        const startY = window.scrollY;
+        const steps = 8;
+        for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
+            setTimeout(() => window.scrollTo(0, startY + (targetY - startY) * ease), i * 40);
+        }
     }""")
     human_delay(1, 2)
 
-    # Step 2: 直接调用 React onClick handler
+    # Step 2: 鼠标自然移动到封面区域
     log.info("🔍 触发封面上传（React onClick）...")
+    try:
+        add_btn = page.locator('.article-cover-add').first
+        human_mouse_move_to_element(page, add_btn)
+        human_delay(0.3, 0.6)
+    except Exception:
+        pass
     result = page.evaluate("""() => {
         const el = document.querySelector('.article-cover-add');
         if (!el) return 'element not found';

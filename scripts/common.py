@@ -342,6 +342,49 @@ def human_drift(page, direction="down", distance=8):
     _human_mouse_move_path(page, x, y, target_x, target_y)
 
 
+def scroll_to_element(page, selector, smooth=True):
+    """
+    自然滚动到元素可视区域
+
+    Args:
+        page: Playwright Page 对象
+        selector: 元素选择器
+        smooth: 是否平滑滚动
+    """
+    try:
+        info = page.evaluate(
+            """(sel) => {
+                const el = document.querySelector(sel);
+                if (!el) return null;
+                const rect = el.getBoundingClientRect();
+                const inView = rect.top >= 0 && rect.bottom <= window.innerHeight;
+                return { top: rect.top, inView: inView };
+            }""",
+            selector,
+        )
+        if not info or info['inView']:
+            return
+
+        target_y = info['top'] + page.evaluate("window.scrollY") - 100
+
+        if smooth:
+            current_y = page.evaluate("window.scrollY")
+            steps = 6
+            for i in range(1, steps + 1):
+                t = i / steps
+                ease = 0.5 - 0.5 * math.cos(math.pi * t)
+                pos = current_y + (target_y - current_y) * ease
+                page.evaluate(f"window.scrollTo(0, {pos})")
+                time.sleep(random.uniform(0.03, 0.06))
+        else:
+            page.evaluate(f"window.scrollTo(0, {target_y})")
+    except Exception:
+        try:
+            page.locator(selector).first.scroll_into_view_if_needed()
+        except Exception:
+            pass
+
+
 def human_type(element, text, min_delay=50, max_delay=150):
     """模拟人类打字，逐字输入"""
     for char in text:
