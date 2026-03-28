@@ -17,6 +17,9 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import human_delay, human_mouse_move_to_element, human_drift, save_debug_screenshot, log
+import time
+import random
+import math
 
 
 def upload_cover(page, cover_path):
@@ -29,22 +32,25 @@ def upload_cover(page, cover_path):
 
     abs_path = os.path.abspath(cover_path)
 
-    # Step 1: 滚动到封面区域（平滑滚动模拟人类）
+    # Step 1: 滚动到封面区域（Python 控制的平滑滚动）
     log.info("🔍 滚动到封面区域...")
-    page.evaluate("""() => {
+    target_info = page.evaluate("""() => {
         const el = document.querySelector('.article-cover-add');
-        if (!el) return;
+        if (!el) return null;
         const rect = el.getBoundingClientRect();
-        const targetY = rect.top + window.scrollY - window.innerHeight / 3;
-        const startY = window.scrollY;
-        const steps = 8;
-        for (let i = 1; i <= steps; i++) {
-            const t = i / steps;
-            const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
-            setTimeout(() => window.scrollTo(0, startY + (targetY - startY) * ease), i * 40);
-        }
+        return { targetY: rect.top + window.scrollY - window.innerHeight / 3, startY: window.scrollY };
     }""")
-    human_delay(1, 2)
+    if target_info:
+        start_y = target_info['startY']
+        target_y = target_info['targetY']
+        steps = 10
+        for i in range(1, steps + 1):
+            t = i / steps
+            ease = 0.5 - 0.5 * math.cos(math.pi * t)
+            pos = start_y + (target_y - start_y) * ease
+            page.evaluate(f"window.scrollTo(0, {pos})")
+            time.sleep(random.uniform(0.03, 0.06))
+    human_delay(0.5, 1)
 
     # Step 2: 鼠标自然移动到封面区域
     log.info("🔍 触发封面上传（React onClick）...")

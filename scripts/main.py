@@ -111,19 +111,25 @@ def main():
         # Step 6: 无封面 → 先选【无封面】（在导入文档前，避免验证拦截）
         if not cover_path:
             log.info("\n【Step 6】未提供封面，选择【无封面】模式...")
-            page.evaluate("""() => {
+            # Python 控制的平滑滚动（比 JS setTimeout 更可靠）
+            target_info = page.evaluate("""() => {
                 const el = document.querySelector('.article-cover-radio-group');
-                if (!el) return;
+                if (!el) return null;
                 const rect = el.getBoundingClientRect();
-                const targetY = rect.top + window.scrollY - window.innerHeight / 3;
-                const startY = window.scrollY;
-                const steps = 8;
-                for (let i = 1; i <= steps; i++) {
-                    const t = i / steps;
-                    const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
-                    setTimeout(() => window.scrollTo(0, startY + (targetY - startY) * ease), i * 40);
-                }
+                return { targetY: rect.top + window.scrollY - window.innerHeight / 3, startY: window.scrollY };
             }""")
+            if target_info:
+                import math
+                start_y = target_info['startY']
+                target_y = target_info['targetY']
+                steps = 10
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    ease = 0.5 - 0.5 * math.cos(math.pi * t)
+                    pos = start_y + (target_y - start_y) * ease
+                    page.evaluate(f"window.scrollTo(0, {pos})")
+                    time.sleep(random.uniform(0.03, 0.06))
+                human_delay(0.5, 1)
             human_delay(1, 2)
             try:
                 page.locator('.article-cover-radio-group label.byte-radio:nth-child(3)').first.click(timeout=5000)
