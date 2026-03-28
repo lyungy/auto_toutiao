@@ -13,12 +13,14 @@ from common import ToutiaoBrowser, human_delay, log
 from check_login import check_login_status
 from navigate_to_publish import navigate_to_publish, is_publish_page_url
 from import_and_fill import import_document_and_fill_title
+from upload_cover import upload_cover
 
 
 def parse_args():
     """解析命令行参数"""
     parser = argparse.ArgumentParser(description='头条自动发布系统')
     parser.add_argument('--file', '-f', required=True, help='docx 文件路径')
+    parser.add_argument('--cover', '-c', help='封面图片路径（可选，支持 JPEG/PNG）')
     parser.add_argument('--wait', '-w', action='store_true', help='完成后保持浏览器打开（等待手动中断）')
     return parser.parse_args()
 
@@ -31,9 +33,12 @@ def main():
 
     args = parse_args()
     docx_path = args.file
+    cover_path = args.cover
     keep_open = args.wait
 
     log.info(f"📄 文章文件: {docx_path}")
+    if cover_path:
+        log.info(f"🖼️ 封面图片: {cover_path}")
     print()
 
     if not os.path.exists(docx_path):
@@ -42,6 +47,11 @@ def main():
 
     if not docx_path.lower().endswith('.docx'):
         log.error("❌ 仅支持 .docx 格式")
+        return 1
+
+    # 验证封面文件
+    if cover_path and not os.path.exists(cover_path):
+        log.error(f"❌ 封面文件不存在: {cover_path}")
         return 1
 
     browser = ToutiaoBrowser()
@@ -100,6 +110,14 @@ def main():
             log.error("❌ 导入文档或填写标题失败")
             return 1
         log.info("✅ 文档导入成功，标题已填写")
+
+        # Step 7: 上传封面图（可选）
+        if cover_path:
+            log.info("\n【Step 7】上传封面图...")
+            if not upload_cover(page, cover_path):
+                log.error("❌ 上传封面图失败")
+                return 1
+            log.info("✅ 封面图上传成功")
 
         # 完成
         print("\n" + "=" * 60)
