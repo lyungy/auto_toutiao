@@ -108,27 +108,36 @@ def main():
                 browser.page = new_page
             log.info("✅ 成功进入发布页面")
 
-        # Step 6: 无封面 → 先选【无封面】（在导入文档前，避免验证拦截）
+        # Step 6: 无封面 → 设置【无封面】（假radio，直接操作DOM class）
         if not cover_path:
-            log.info("\n【Step 6】未提供封面，选择【无封面】模式...")
+            log.info("\n【Step 6】未提供封面，设置【无封面】模式...")
             page.evaluate("""() => {
-                const el = document.querySelector('.article-cover-radio-group');
-                if (el) el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+                radios.forEach(l => {
+                    const inner = l.querySelector('.byte-radio-inner');
+                    const input = l.querySelector('input[type="radio"]');
+                    if (input && input.value === '1') {
+                        // 选中【无封面】
+                        inner.classList.add('checked');
+                        if (input) input.checked = true;
+                    } else {
+                        // 取消其他选项
+                        inner.classList.remove('checked');
+                        if (input) input.checked = false;
+                    }
+                });
             }""")
-            human_delay(1, 2)
-            try:
-                page.locator('.article-cover-radio-group label.byte-radio:nth-child(3)').first.click(timeout=5000)
-                human_delay(0.5, 1)
-                checked = page.evaluate("""() => {
-                    const r = document.querySelector('.article-cover-radio-group label.byte-radio:nth-child(3) .byte-radio-inner');
-                    return r ? r.classList.contains('checked') : false;
-                }""")
-                if checked:
-                    log.info("✅ 已选择【无封面】")
-                else:
-                    log.warning("⚠️ 无封面未选中，继续...")
-            except Exception as e:
-                log.warning(f"⚠️ 选择无封面异常: {e}")
+            human_delay(0.5, 1)
+
+            # 验证
+            checked = page.evaluate("""() => {
+                const r = document.querySelector('.article-cover-radio-group label.byte-radio:nth-child(3) .byte-radio-inner');
+                return r ? r.classList.contains('checked') : false;
+            }""")
+            if checked:
+                log.info("✅ 已选择【无封面】")
+            else:
+                log.error("❌ 设置无封面失败")
 
         # Step 7: 导入文档并填写标题
         log.info("\n【Step 7】导入文档并填写标题...")
