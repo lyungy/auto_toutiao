@@ -167,10 +167,19 @@ def _click_and_get_new_tab(page, element):
 
     new_page = None
 
-    # 主方案：expect_page
+    # 主方案：expect_page + JS click（完全绕过 Playwright 可见性检查）
     try:
         with context.expect_page(timeout=15000) as new_page_info:
-            element.click(force=True)  # force=True 绕过可见性检查（下拉菜单 CSS 动画）
+            page.evaluate("""() => {
+                const links = document.querySelectorAll('.publish-list a, [role="menuitem"]');
+                for (const link of links) {
+                    if (link.textContent.trim() === '写文章') {
+                        link.click();
+                        return true;
+                    }
+                }
+                return false;
+            }""")
 
         new_page = new_page_info.value
         log.info(f"✅ 捕获新标签页: {new_page.url}")
