@@ -26,6 +26,16 @@ from common import (
 )
 
 
+def docx_has_images(docx_path):
+    """检查 docx 文件是否包含内嵌图片"""
+    try:
+        from docx import Document
+        doc = Document(docx_path)
+        return len(doc.inline_shapes) > 0
+    except Exception:
+        return False
+
+
 def import_document_and_fill_title(page, docx_path):
     """
     导入 docx 文档并填写标题

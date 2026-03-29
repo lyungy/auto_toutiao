@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ToutiaoBrowser, human_delay, log
 from check_login import check_login_status
 from navigate_to_publish import navigate_to_publish, is_publish_page_url
-from import_and_fill import import_document_and_fill_title
+from import_and_fill import import_document_and_fill_title, docx_has_images
 from upload_cover import upload_cover
 from preview_publish import preview_and_publish
 
@@ -109,9 +109,26 @@ def main():
             log.info("✅ 成功进入发布页面")
 
         # Step 6: 无封面 → 先选【无封面】（在导入文档前，避免验证拦截）
-        if not cover_path:
-            log.info("\n【Step 6】未提供封面，选择【无封面】模式...")
-            # TODO: 改用 Python 控制的平滑滚动（需 import time/random/math）
+        # 注意：先导入文档再判断，因为导入后才知道文章是否有图
+        # 所以 Step 6 移到 Step 7 之后，这里先跳过
+
+        # Step 7: 导入文档并填写标题
+        log.info("\n【Step 7】导入文档并填写标题...")
+        if not import_document_and_fill_title(page, docx_path):
+            log.error("❌ 导入文档或填写标题失败")
+            return 1
+        log.info("✅ 文档导入成功，标题已填写")
+
+        # 检查文章是否包含图片，决定封面策略
+        article_has_images = docx_has_images(docx_path)
+        if article_has_images:
+            log.info("📸 文章内检测到图片，头条将自动选择封面，跳过封面操作")
+        else:
+            log.info("📄 文章内无图片")
+
+        # Step 6: 文章没图 + 没指定封面 → 选择【无封面】
+        if not article_has_images and not cover_path:
+            log.info("\n【Step 6】文章无图且未提供封面，选择【无封面】模式...")
             page.evaluate("""() => {
                 const el = document.querySelector('.article-cover-radio-group');
                 if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -132,20 +149,15 @@ def main():
             except Exception as e:
                 log.warning(f"⚠️ 选择无封面异常: {e}")
 
-        # Step 7: 导入文档并填写标题
-        log.info("\n【Step 7】导入文档并填写标题...")
-        if not import_document_and_fill_title(page, docx_path):
-            log.error("❌ 导入文档或填写标题失败")
-            return 1
-        log.info("✅ 文档导入成功，标题已填写")
-
-        # Step 8: 上传封面图（可选）
-        if cover_path:
+        # Step 8: 上传封面图（仅文章没图 + 指定了封面时执行）
+        if cover_path and not article_has_images:
             log.info("\n【Step 8】上传封面图...")
             if not upload_cover(page, cover_path):
                 log.error("❌ 上传封面图失败")
                 return 1
             log.info("✅ 封面图上传成功")
+        elif cover_path and article_has_images:
+            log.info(f"\n【Step 8】文章已有图片，跳过封面上传（指定的封面 {cover_path} 已忽略）")
 
         # Step 9: 预览并发布
         if need_preview or need_publish:
