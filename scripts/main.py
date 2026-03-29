@@ -32,59 +32,108 @@ def _select_no_cover(page):
     """
     选择【无封面】模式
     
-    HTML: label > input[type=radio][value=1] + .byte-radio-inner-text "无封面"
-    
-    byte-radio 组件监听的是 mousedown + mouseup，不响应 JS click()。
-    用 Playwright mouse 模拟真实点击。
+    正确链路：RadioGroup.stateNode.onChangeValue("1")
+      → RadioGroup.setState({ value: "1" })
+      → React 重渲染 → 各 Radio 的 checked class 更新
     """
     # 滚动到封面区域
     page.evaluate("""() => {
         const el = document.querySelector('.article-cover-radio-group');
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el) el.scrollIntoView({ behavior: 'instant', block: 'center' });
     }""")
     human_delay(1, 2)
 
-    # 获取"无封面" radio inner 的屏幕坐标
-    box_info = page.evaluate("""() => {
+    result = page.evaluate("""() => {
         const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        let noCoverLabel = null;
+        for (const label of radios) {
+            const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
+            if (text === '无封面') { noCoverLabel = label; break; }
+        }
+        if (!noCoverLabel) return { ok: false, reason: 'not found' };
+        
+        const fiberKey = Object.keys(noCoverLabel).find(k => k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber'));
+        if (!fiberKey) return { ok: false, reason: 'no fiber' };
+        
+        let fiber = noCoverLabel[fiberKey];
+        let depth = 0;
+        
+        // 找 depth 7 的 RadioGroup stateNode，调 onChangeValue
+        while (fiber && depth < 15) {
+            if (depth === 7 && fiber.stateNode && typeof fiber.stateNode.onChangeValue === 'function') {
+                try {
+                    fiber.stateNode.onChangeValue('1');
+                    return { ok: true, method: 'RadioGroup.onChangeValue(1)', beforeState: fiber.stateNode.state };
+                } catch(e) {
+                    return { ok: false, reason: 'onChangeValue error: ' + e.message };
+                }
+            }
+            fiber = fiber.return;
+            depth++;
+        }
+        
+        // 兜底: 调 onTypeChange
+        fiber = noCoverLabel[fiberKey];
+        depth = 0;
+        while (fiber && depth < 15) {
+            if (fiber.memoizedProps && typeof fiber.memoizedProps.onTypeChange === 'function') {
+                try {
+                    fiber.memoizedProps.onTypeChange('1');
+                    return { ok: true, method: 'onTypeChange(1)', depth };
+                } catch(e) {}
+            }
+            fiber = fiber.return;
+            depth++;
+        }
+        
+        return { ok: false, reason: 'no handler found' };
+    }""")
+    
+    log.info(f"  封面切换: {result}")
+    human_delay(1, 2)
+
+    # 验证：检查 RadioGroup state 和 DOM
+    verify = page.evaluate("""() => {
+        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        let domChecked = null;
+        let radioGroupValue = null;
+        
         for (const label of radios) {
             const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
             if (text === '无封面') {
-                const inner = label.querySelector('.byte-radio-inner');
-                if (!inner) return null;
-                const rect = inner.getBoundingClientRect();
-                return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                domChecked = label.querySelector('.byte-radio-inner')?.classList?.contains('checked') || false;
             }
         }
-        return null;
-    }""")
-
-    if not box_info:
-        log.warning("⚠️ 未找到无封面 radio 位置")
-        return False
-
-    log.info(f"  无封面位置: ({box_info['x']:.0f}, {box_info['y']:.0f})")
-
-    # 模拟人类鼠标移动 + 点击
-    human_mouse_move_to_element(page, '.article-cover-radio-group label.byte-radio')
-    human_delay(0.3, 0.6)
-    page.mouse.click(box_info['x'], box_info['y'])
-    log.info("  Playwright mouse.click 完成")
-    human_delay(0.5, 1)
-
-    # 验证
-    checked = page.evaluate("""() => {
-        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        for (const label of radios) {
-            const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
-            if (text === '无封面') {
-                return label.querySelector('.byte-radio-inner')?.classList?.contains('checked') || false;
+        
+        // 找 RadioGroup state
+        const firstLabel = radios[0];
+        if (firstLabel) {
+            const fk = Object.keys(firstLabel).find(k => k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber'));
+            if (fk) {
+                let f = firstLabel[fk];
+                let d = 0;
+                while (f && d < 15) {
+                    if (d === 7 && f.stateNode?.state?.value !== undefined) {
+                        radioGroupValue = f.stateNode.state.value;
+                        break;
+                    }
+                    f = f.return;
+                    d++;
+                }
             }
         }
-        return false;
+        
+        return { domChecked, radioGroupValue };
     }""")
-    if checked:
-        log.info("✅ 已选择【无封面】")
+    
+    log.info(f"  验证: DOM checked={verify.get('domChecked')}, RadioGroup value={verify.get('radioGroupValue')}")
+
+    # 以 RadioGroup state 为准
+    if verify.get('radioGroupValue') == '1':
+        log.info("✅ 封面已切换为【无封面】(RadioGroup state)")
+        return True
+    elif verify.get('domChecked'):
+        log.info("✅ 已选择【无封面】(DOM)")
         return True
 
     log.warning("⚠️ 无封面未选中")
