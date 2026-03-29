@@ -21,7 +21,7 @@ def parse_args():
     """解析命令行参数"""
     parser = argparse.ArgumentParser(description='头条自动发布系统')
     parser.add_argument('--file', '-f', required=True, help='docx 文件路径')
-    parser.add_argument('--cover', '-c', help='封面图片路径（可选，支持 JPEG/PNG）')
+    parser.add_argument('--cover', '-c', help='封面图片路径（仅无图文章生效，JPEG/PNG）')
     parser.add_argument('--preview', '-p', action='store_true', help='预览文章（模拟滚动阅读）')
     parser.add_argument('--publish', '-pub', action='store_true', help='发布文章')
     parser.add_argument('--wait', '-w', action='store_true', help='完成后保持浏览器打开（等待手动中断）')
@@ -154,11 +154,8 @@ def main():
                 browser.page = new_page
             log.info("✅ 成功进入发布页面")
 
-        # Step 6: 无封面 → 先选【无封面】（在导入文档前，避免验证拦截）
-        # 注意：先导入文档再判断，因为导入后才知道文章是否有图
-        # 所以 Step 6 移到 Step 7 之后，这里先跳过
-
         # Step 6: 文章没图 + 没指定封面 → 在导入文档前先选【无封面】
+        # 为什么在导入前：导入后 DOM 大幅变化，radio 选择器失效
         article_has_images = docx_has_images(docx_path)
         if article_has_images:
             log.info("📸 文章内检测到图片，头条将自动选择封面，后续跳过封面操作")
