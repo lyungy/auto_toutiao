@@ -32,9 +32,8 @@ def _select_no_cover(page):
     """
     选择【无封面】模式
     
-    正确链路：RadioGroup.stateNode.onChangeValue("1")
-      → RadioGroup.setState({ value: "1" })
-      → React 重渲染 → 各 Radio 的 checked class 更新
+    在导入文档前执行，此时页面刚加载完，DOM 干净。
+    用 Playwright locator 点击文字为"无封面"的 radio label。
     """
     # 滚动到封面区域
     page.evaluate("""() => {
@@ -43,97 +42,31 @@ def _select_no_cover(page):
     }""")
     human_delay(1, 2)
 
-    result = page.evaluate("""() => {
-        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        let noCoverLabel = null;
-        for (const label of radios) {
-            const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
-            if (text === '无封面') { noCoverLabel = label; break; }
-        }
-        if (!noCoverLabel) return { ok: false, reason: 'not found' };
-        
-        const fiberKey = Object.keys(noCoverLabel).find(k => k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber'));
-        if (!fiberKey) return { ok: false, reason: 'no fiber' };
-        
-        let fiber = noCoverLabel[fiberKey];
-        let depth = 0;
-        
-        // 找 depth 7 的 RadioGroup stateNode，调 onChangeValue
-        while (fiber && depth < 15) {
-            if (depth === 7 && fiber.stateNode && typeof fiber.stateNode.onChangeValue === 'function') {
-                try {
-                    fiber.stateNode.onChangeValue('1');
-                    return { ok: true, method: 'RadioGroup.onChangeValue(1)', beforeState: fiber.stateNode.state };
-                } catch(e) {
-                    return { ok: false, reason: 'onChangeValue error: ' + e.message };
-                }
-            }
-            fiber = fiber.return;
-            depth++;
-        }
-        
-        // 兜底: 调 onTypeChange
-        fiber = noCoverLabel[fiberKey];
-        depth = 0;
-        while (fiber && depth < 15) {
-            if (fiber.memoizedProps && typeof fiber.memoizedProps.onTypeChange === 'function') {
-                try {
-                    fiber.memoizedProps.onTypeChange('1');
-                    return { ok: true, method: 'onTypeChange(1)', depth };
-                } catch(e) {}
-            }
-            fiber = fiber.return;
-            depth++;
-        }
-        
-        return { ok: false, reason: 'no handler found' };
-    }""")
-    
-    log.info(f"  封面切换: {result}")
-    human_delay(1, 2)
+    # Playwright click
+    try:
+        locator = page.locator('label.byte-radio:has-text("无封面")').first
+        locator.scroll_into_view_if_needed()
+        human_delay(0.3, 0.5)
+        locator.click(timeout=8000)
+        log.info("  Playwright click 完成")
+        human_delay(0.5, 1)
+    except Exception as e:
+        log.warning(f"  click 失败: {e}")
+        return False
 
-    # 验证：检查 RadioGroup state 和 DOM
-    verify = page.evaluate("""() => {
+    # 验证
+    checked = page.evaluate("""() => {
         const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        let domChecked = null;
-        let radioGroupValue = null;
-        
         for (const label of radios) {
             const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
             if (text === '无封面') {
-                domChecked = label.querySelector('.byte-radio-inner')?.classList?.contains('checked') || false;
+                return label.querySelector('.byte-radio-inner')?.classList?.contains('checked') || false;
             }
         }
-        
-        // 找 RadioGroup state
-        const firstLabel = radios[0];
-        if (firstLabel) {
-            const fk = Object.keys(firstLabel).find(k => k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber'));
-            if (fk) {
-                let f = firstLabel[fk];
-                let d = 0;
-                while (f && d < 15) {
-                    if (d === 7 && f.stateNode?.state?.value !== undefined) {
-                        radioGroupValue = f.stateNode.state.value;
-                        break;
-                    }
-                    f = f.return;
-                    d++;
-                }
-            }
-        }
-        
-        return { domChecked, radioGroupValue };
+        return false;
     }""")
-    
-    log.info(f"  验证: DOM checked={verify.get('domChecked')}, RadioGroup value={verify.get('radioGroupValue')}")
-
-    # 以 RadioGroup state 为准
-    if verify.get('radioGroupValue') == '1':
-        log.info("✅ 封面已切换为【无封面】(RadioGroup state)")
-        return True
-    elif verify.get('domChecked'):
-        log.info("✅ 已选择【无封面】(DOM)")
+    if checked:
+        log.info("✅ 已选择【无封面】")
         return True
 
     log.warning("⚠️ 无封面未选中")
@@ -225,26 +158,23 @@ def main():
         # 注意：先导入文档再判断，因为导入后才知道文章是否有图
         # 所以 Step 6 移到 Step 7 之后，这里先跳过
 
+        # Step 6: 文章没图 + 没指定封面 → 在导入文档前先选【无封面】
+        article_has_images = docx_has_images(docx_path)
+        if article_has_images:
+            log.info("📸 文章内检测到图片，头条将自动选择封面，后续跳过封面操作")
+        else:
+            log.info("📄 文章内无图片")
+            if not cover_path:
+                log.info("\n【Step 6】文章无图且未提供封面，选择【无封面】模式...")
+                if not _select_no_cover(page):
+                    log.warning("⚠️ 选择无封面失败，继续...")
+
         # Step 7: 导入文档并填写标题
         log.info("\n【Step 7】导入文档并填写标题...")
         if not import_document_and_fill_title(page, docx_path):
             log.error("❌ 导入文档或填写标题失败")
             return 1
         log.info("✅ 文档导入成功，标题已填写")
-
-        # 检查文章是否包含图片，决定封面策略
-        article_has_images = docx_has_images(docx_path)
-        if article_has_images:
-            log.info("📸 文章内检测到图片，头条将自动选择封面，跳过封面操作")
-        else:
-            log.info("📄 文章内无图片")
-
-        # Step 6: 文章没图 + 没指定封面 → 选择【无封面】
-        if not article_has_images and not cover_path:
-            log.info("\n【Step 6】文章无图且未提供封面，选择【无封面】模式...")
-            human_delay(1, 2)
-            if not _select_no_cover(page):
-                log.warning("⚠️ 选择无封面失败，继续...")
 
         # Step 8: 上传封面图（仅文章没图 + 指定了封面时执行）
         if cover_path and not article_has_images:
