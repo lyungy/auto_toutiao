@@ -9,7 +9,7 @@ import argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import ToutiaoBrowser, human_delay, log
+from common import ToutiaoBrowser, human_delay, human_mouse_move_to_element, log
 from check_login import check_login_status
 from navigate_to_publish import navigate_to_publish, is_publish_page_url
 from import_and_fill import import_document_and_fill_title, docx_has_images
@@ -32,14 +32,10 @@ def _select_no_cover(page):
     """
     选择【无封面】模式
     
-    HTML 结构：
-      <label class="byte-radio">
-        <input type="radio" value="1">
-        <span><div class="byte-radio-inner"></div>
-        <span class="byte-radio-inner-text">无封面</span></span>
-      </label>
+    HTML: label > input[type=radio][value=1] + .byte-radio-inner-text "无封面"
     
-    React radio 不能靠原生 click 切换，需要通过 React onChange 触发。
+    byte-radio 组件监听的是 mousedown + mouseup，不响应 JS click()。
+    用 Playwright mouse 模拟真实点击。
     """
     # 滚动到封面区域
     page.evaluate("""() => {
@@ -48,75 +44,35 @@ def _select_no_cover(page):
     }""")
     human_delay(1, 2)
 
-    # 方案1: 触发 React onChange（最可靠）
-    result = page.evaluate("""() => {
-        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio input[type="radio"]');
-        let noCoverInput = null;
-        
-        for (const input of radios) {
-            // 通过相邻文本找"无封面"
-            const label = input.closest('label');
-            const text = label?.querySelector('.byte-radio-inner-text')?.textContent?.trim();
+    # 获取"无封面" radio inner 的屏幕坐标
+    box_info = page.evaluate("""() => {
+        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        for (const label of radios) {
+            const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
             if (text === '无封面') {
-                noCoverInput = input;
-                break;
+                const inner = label.querySelector('.byte-radio-inner');
+                if (!inner) return null;
+                const rect = inner.getBoundingClientRect();
+                return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
             }
         }
-        
-        if (!noCoverInput) return { ok: false, reason: '未找到无封面 radio input' };
-        
-        // 方法1a: React onChange via __reactProps
-        const propsKey = Object.keys(noCoverInput).find(k => k.startsWith('__reactProps'));
-        if (propsKey && noCoverInput[propsKey]?.onChange) {
-            noCoverInput[propsKey].onChange({
-                target: noCoverInput,
-                currentTarget: noCoverInput,
-                type: 'change',
-                preventDefault: () => {},
-                stopPropagation: () => {},
-            });
-            return { ok: true, method: 'reactProps onChange' };
-        }
-        
-        // 方法1b: React onChange via __reactEventHandlers
-        const handlersKey = Object.keys(noCoverInput).find(k => k.startsWith('__reactEventHandlers'));
-        if (handlersKey && noCoverInput[handlersKey]?.onChange) {
-            noCoverInput[handlersKey].onChange({
-                target: noCoverInput,
-                currentTarget: noCoverInput,
-                type: 'change',
-                preventDefault: () => {},
-                stopPropagation: () => {},
-            });
-            return { ok: true, method: 'reactEventHandlers onChange' };
-        }
-        
-        // 方法1c: label 上的 onClick
-        const label = noCoverInput.closest('label');
-        const labelKey = Object.keys(label).find(k => k.startsWith('__reactProps') || k.startsWith('__reactEventHandlers'));
-        if (labelKey && label[labelKey]?.onClick) {
-            label[labelKey].onClick({
-                target: label,
-                currentTarget: label,
-                type: 'click',
-                preventDefault: () => {},
-                stopPropagation: () => {},
-            });
-            return { ok: true, method: 'label react onClick' };
-        }
-        
-        // 方法1d: 原生兜底 - 先设置 checked 再 dispatch change
-        noCoverInput.checked = true;
-        noCoverInput.dispatchEvent(new Event('change', { bubbles: true }));
-        noCoverInput.dispatchEvent(new Event('input', { bubbles: true }));
-        noCoverInput.click();
-        return { ok: true, method: 'native dispatch' };
+        return null;
     }""")
-    
-    log.info(f"  无封面切换: {result}")
+
+    if not box_info:
+        log.warning("⚠️ 未找到无封面 radio 位置")
+        return False
+
+    log.info(f"  无封面位置: ({box_info['x']:.0f}, {box_info['y']:.0f})")
+
+    # 模拟人类鼠标移动 + 点击
+    human_mouse_move_to_element(page, '.article-cover-radio-group label.byte-radio')
+    human_delay(0.3, 0.6)
+    page.mouse.click(box_info['x'], box_info['y'])
+    log.info("  Playwright mouse.click 完成")
     human_delay(0.5, 1)
 
-    # 验证结果
+    # 验证
     checked = page.evaluate("""() => {
         const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
         for (const label of radios) {
@@ -127,13 +83,13 @@ def _select_no_cover(page):
         }
         return false;
     }""")
-    
     if checked:
         log.info("✅ 已选择【无封面】")
         return True
-    
+
     log.warning("⚠️ 无封面未选中")
     return False
+
 
 
 def main():
