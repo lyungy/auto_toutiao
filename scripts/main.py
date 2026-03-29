@@ -32,87 +32,106 @@ def _select_no_cover(page):
     """
     选择【无封面】模式
     
-    策略：通过 JS 查找所有 radio label，找到文本为"无封面"的那个，直接触发点击。
-    不依赖 nth-child 索引，因为头条可能根据文章内容动态调整 radio 顺序。
+    HTML 结构：
+      <label class="byte-radio">
+        <input type="radio" value="1">
+        <span><div class="byte-radio-inner"></div>
+        <span class="byte-radio-inner-text">无封面</span></span>
+      </label>
+    
+    React radio 不能靠原生 click 切换，需要通过 React onChange 触发。
     """
-    # 先滚动到封面区域
+    # 滚动到封面区域
     page.evaluate("""() => {
         const el = document.querySelector('.article-cover-radio-group');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }""")
     human_delay(1, 2)
 
-    # 方法1: JS 直接查找"无封面"文本的 label 并点击
+    # 方案1: 触发 React onChange（最可靠）
     result = page.evaluate("""() => {
-        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        for (const label of labels) {
-            const text = label.textContent.trim();
-            if (text.includes('无封面')) {
-                label.click();
-                return { found: true, text: text };
+        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio input[type="radio"]');
+        let noCoverInput = null;
+        
+        for (const input of radios) {
+            // 通过相邻文本找"无封面"
+            const label = input.closest('label');
+            const text = label?.querySelector('.byte-radio-inner-text')?.textContent?.trim();
+            if (text === '无封面') {
+                noCoverInput = input;
+                break;
             }
         }
-        return { found: false, text: null };
-    }""")
-
-    if result.get('found'):
-        human_delay(0.5, 1)
-        # 验证是否选中
-        checked = page.evaluate("""() => {
-            const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-            for (const label of labels) {
-                if (label.textContent.trim().includes('无封面')) {
-                    const inner = label.querySelector('.byte-radio-inner');
-                    return inner ? inner.classList.contains('checked') : false;
-                }
-            }
-            return false;
-        }""")
-        if checked:
-            log.info("✅ 已选择【无封面】")
-            return True
-        else:
-            log.warning("⚠️ 无封面点击成功但未选中，尝试 React onClick...")
-
-    # 方法2: React onClick 方式
-    result2 = page.evaluate("""() => {
-        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        for (const label of labels) {
-            if (label.textContent.trim().includes('无封面')) {
-                const key = Object.keys(label).find(k => k.startsWith('__reactEventHandlers'));
-                if (key && label[key] && label[key].onClick) {
-                    label[key].onClick({
-                        type: 'click', target: label, currentTarget: label,
-                        preventDefault: () => {}, stopPropagation: () => {}
-                    });
-                    return 'react ok';
-                }
-                // 也尝试点击内部的 radio input
-                const input = label.querySelector('input[type="radio"]');
-                if (input) { input.click(); return 'input click'; }
-                return 'no handler';
-            }
+        
+        if (!noCoverInput) return { ok: false, reason: '未找到无封面 radio input' };
+        
+        // 方法1a: React onChange via __reactProps
+        const propsKey = Object.keys(noCoverInput).find(k => k.startsWith('__reactProps'));
+        if (propsKey && noCoverInput[propsKey]?.onChange) {
+            noCoverInput[propsKey].onChange({
+                target: noCoverInput,
+                currentTarget: noCoverInput,
+                type: 'change',
+                preventDefault: () => {},
+                stopPropagation: () => {},
+            });
+            return { ok: true, method: 'reactProps onChange' };
         }
-        return 'not found';
+        
+        // 方法1b: React onChange via __reactEventHandlers
+        const handlersKey = Object.keys(noCoverInput).find(k => k.startsWith('__reactEventHandlers'));
+        if (handlersKey && noCoverInput[handlersKey]?.onChange) {
+            noCoverInput[handlersKey].onChange({
+                target: noCoverInput,
+                currentTarget: noCoverInput,
+                type: 'change',
+                preventDefault: () => {},
+                stopPropagation: () => {},
+            });
+            return { ok: true, method: 'reactEventHandlers onChange' };
+        }
+        
+        // 方法1c: label 上的 onClick
+        const label = noCoverInput.closest('label');
+        const labelKey = Object.keys(label).find(k => k.startsWith('__reactProps') || k.startsWith('__reactEventHandlers'));
+        if (labelKey && label[labelKey]?.onClick) {
+            label[labelKey].onClick({
+                target: label,
+                currentTarget: label,
+                type: 'click',
+                preventDefault: () => {},
+                stopPropagation: () => {},
+            });
+            return { ok: true, method: 'label react onClick' };
+        }
+        
+        // 方法1d: 原生兜底 - 先设置 checked 再 dispatch change
+        noCoverInput.checked = true;
+        noCoverInput.dispatchEvent(new Event('change', { bubbles: true }));
+        noCoverInput.dispatchEvent(new Event('input', { bubbles: true }));
+        noCoverInput.click();
+        return { ok: true, method: 'native dispatch' };
     }""")
-    log.info(f"  React onClick: {result2}")
+    
+    log.info(f"  无封面切换: {result}")
     human_delay(0.5, 1)
 
-    # 最终验证
+    # 验证结果
     checked = page.evaluate("""() => {
-        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
-        for (const label of labels) {
-            if (label.textContent.trim().includes('无封面')) {
-                const inner = label.querySelector('.byte-radio-inner');
-                return inner ? inner.classList.contains('checked') : false;
+        const radios = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        for (const label of radios) {
+            const text = label.querySelector('.byte-radio-inner-text')?.textContent?.trim();
+            if (text === '无封面') {
+                return label.querySelector('.byte-radio-inner')?.classList?.contains('checked') || false;
             }
         }
         return false;
     }""")
+    
     if checked:
         log.info("✅ 已选择【无封面】")
         return True
-
+    
     log.warning("⚠️ 无封面未选中")
     return False
 
