@@ -28,6 +28,95 @@ def parse_args():
     return parser.parse_args()
 
 
+def _select_no_cover(page):
+    """
+    选择【无封面】模式
+    
+    策略：通过 JS 查找所有 radio label，找到文本为"无封面"的那个，直接触发点击。
+    不依赖 nth-child 索引，因为头条可能根据文章内容动态调整 radio 顺序。
+    """
+    # 先滚动到封面区域
+    page.evaluate("""() => {
+        const el = document.querySelector('.article-cover-radio-group');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }""")
+    human_delay(1, 2)
+
+    # 方法1: JS 直接查找"无封面"文本的 label 并点击
+    result = page.evaluate("""() => {
+        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        for (const label of labels) {
+            const text = label.textContent.trim();
+            if (text.includes('无封面')) {
+                label.click();
+                return { found: true, text: text };
+            }
+        }
+        return { found: false, text: null };
+    }""")
+
+    if result.get('found'):
+        human_delay(0.5, 1)
+        # 验证是否选中
+        checked = page.evaluate("""() => {
+            const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+            for (const label of labels) {
+                if (label.textContent.trim().includes('无封面')) {
+                    const inner = label.querySelector('.byte-radio-inner');
+                    return inner ? inner.classList.contains('checked') : false;
+                }
+            }
+            return false;
+        }""")
+        if checked:
+            log.info("✅ 已选择【无封面】")
+            return True
+        else:
+            log.warning("⚠️ 无封面点击成功但未选中，尝试 React onClick...")
+
+    # 方法2: React onClick 方式
+    result2 = page.evaluate("""() => {
+        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        for (const label of labels) {
+            if (label.textContent.trim().includes('无封面')) {
+                const key = Object.keys(label).find(k => k.startsWith('__reactEventHandlers'));
+                if (key && label[key] && label[key].onClick) {
+                    label[key].onClick({
+                        type: 'click', target: label, currentTarget: label,
+                        preventDefault: () => {}, stopPropagation: () => {}
+                    });
+                    return 'react ok';
+                }
+                // 也尝试点击内部的 radio input
+                const input = label.querySelector('input[type="radio"]');
+                if (input) { input.click(); return 'input click'; }
+                return 'no handler';
+            }
+        }
+        return 'not found';
+    }""")
+    log.info(f"  React onClick: {result2}")
+    human_delay(0.5, 1)
+
+    # 最终验证
+    checked = page.evaluate("""() => {
+        const labels = document.querySelectorAll('.article-cover-radio-group label.byte-radio');
+        for (const label of labels) {
+            if (label.textContent.trim().includes('无封面')) {
+                const inner = label.querySelector('.byte-radio-inner');
+                return inner ? inner.classList.contains('checked') : false;
+            }
+        }
+        return false;
+    }""")
+    if checked:
+        log.info("✅ 已选择【无封面】")
+        return True
+
+    log.warning("⚠️ 无封面未选中")
+    return False
+
+
 def main():
     """主流程"""
     print("=" * 60)
@@ -129,25 +218,9 @@ def main():
         # Step 6: 文章没图 + 没指定封面 → 选择【无封面】
         if not article_has_images and not cover_path:
             log.info("\n【Step 6】文章无图且未提供封面，选择【无封面】模式...")
-            page.evaluate("""() => {
-                const el = document.querySelector('.article-cover-radio-group');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }""")
             human_delay(1, 2)
-            human_delay(1, 2)
-            try:
-                page.locator('.article-cover-radio-group label.byte-radio:nth-child(3)').first.click(timeout=5000)
-                human_delay(0.5, 1)
-                checked = page.evaluate("""() => {
-                    const r = document.querySelector('.article-cover-radio-group label.byte-radio:nth-child(3) .byte-radio-inner');
-                    return r ? r.classList.contains('checked') : false;
-                }""")
-                if checked:
-                    log.info("✅ 已选择【无封面】")
-                else:
-                    log.warning("⚠️ 无封面未选中，继续...")
-            except Exception as e:
-                log.warning(f"⚠️ 选择无封面异常: {e}")
+            if not _select_no_cover(page):
+                log.warning("⚠️ 选择无封面失败，继续...")
 
         # Step 8: 上传封面图（仅文章没图 + 指定了封面时执行）
         if cover_path and not article_has_images:
