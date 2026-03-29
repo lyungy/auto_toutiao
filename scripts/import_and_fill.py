@@ -47,6 +47,9 @@ def import_document_and_fill_title(page, docx_path):
     title = title_from_docx(docx_path) or extract_title_from_filename(docx_path)
     log.info(f"📝 标题: {title}")
 
+    # ========== Step 0: 关闭 AI 助手抽屉（避免遮挡按钮） ==========
+    _close_ai_drawer(page)
+
     # ========== Step 1: 点击【文档导入】图标 ==========
     log.info("\n⏳ 等待页面加载...")
     human_delay(3, 5)
@@ -62,7 +65,11 @@ def import_document_and_fill_title(page, docx_path):
     human_mouse_move_to_element(page, import_btn)
     human_delay(0.3, 0.6)
 
-    import_btn.click()
+    try:
+        import_btn.click()
+    except Exception:
+        log.warning("⚠️ 普通 click 失败，尝试 force click...")
+        import_btn.click(force=True)
     human_drift(page, direction="down", distance=10)
     log.info("✅ 已点击【文档导入】图标")
 
@@ -127,6 +134,58 @@ def import_document_and_fill_title(page, docx_path):
     log.info("✅ 标题填写完成")
     log.info("🎉 文档导入和标题填写全部完成！")
     return True
+
+
+def _close_ai_drawer(page):
+    """
+    关闭头条 AI 助手抽屉（如果已展开）
+
+    头条发布页面默认展开 AI 助手侧栏，会遮挡文档导入等按钮。
+    抽屉 HTML: <div class="byte-drawer-wrapper ai-assistant-drawer">
+    关闭方式：点击关闭按钮 / JS 隐藏 / force click
+    """
+    log.info("🔍 检查 AI 助手抽屉...")
+
+    # 方法1: 点击关闭按钮
+    close_selectors = [
+        '.ai-assistant-drawer .byte-drawer-close',
+        '.ai-assistant-drawer [aria-label="close"]',
+        '.ai-assistant-drawer .close-icon',
+        '.ai-assistant-drawer button.byte-icon-btn',
+    ]
+    for sel in close_selectors:
+        try:
+            btn = page.locator(sel).first
+            if btn.count() > 0 and btn.is_visible(timeout=1000):
+                btn.click()
+                human_delay(0.5, 1)
+                log.info(f"✅ 已关闭 AI 助手抽屉 (selector: {sel})")
+                return
+        except Exception:
+            continue
+
+    # 方法2: JS 隐藏抽屉
+    try:
+        hidden = page.evaluate("""() => {
+            const drawer = document.querySelector('.ai-assistant-drawer');
+            if (!drawer) return 'no drawer';
+            // 检查是否可见
+            const style = window.getComputedStyle(drawer);
+            if (style.display === 'none' || style.visibility === 'hidden') {
+                return 'already hidden';
+            }
+            // 隐藏抽屉
+            drawer.style.display = 'none';
+            return 'hidden by js';
+        }""")
+        log.info(f"  AI 助手抽屉: {hidden}")
+        if hidden == 'hidden by js':
+            human_delay(0.3, 0.5)
+            return
+    except Exception:
+        pass
+
+    log.info("  AI 助手抽屉不存在或已关闭，继续...")
 
 
 # =====================================================================
