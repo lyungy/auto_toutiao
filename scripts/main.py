@@ -152,6 +152,7 @@ def main():
             if new_page:
                 page = new_page
                 browser.page = new_page
+                browser.publish_tab = new_page
             log.info("✅ 成功进入发布页面")
 
         # Step 6: 文章没图 + 没指定封面 → 在导入文档前先选【无封面】
@@ -215,6 +216,10 @@ def main():
         traceback.print_exc()
         return 1
     finally:
+        if not keep_open:
+            log.info("\n⏳ 等待 50-60s 后清理资源...")
+            human_delay(50, 60)
+        browser.cleanup_tabs()
         browser.close()
 
 

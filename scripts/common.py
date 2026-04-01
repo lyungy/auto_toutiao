@@ -101,6 +101,8 @@ class ToutiaoBrowser:
         self.browser = None
         self.context = None
         self.page = None
+        self.toutiao_tab = None    # 头条首页 tab（Step 2 创建）
+        self.publish_tab = None    # 写文章 tab（navigate_to_publish 产出）
 
     def connect(self):
         """连接到 OpenClaw Browser（连接失败时自动尝试启动）"""
@@ -164,24 +166,16 @@ class ToutiaoBrowser:
                 pass
             self.playwright = None
 
-    def get_page(self, create_if_needed=True):
-        """获取或创建页面"""
+    def get_page(self):
+        """新开一个 tab，不复用已有页面"""
         if not self.context:
             log.error("❌ 浏览器未连接")
             return None
 
-        if self.context.pages:
-            self.page = self.context.pages[0]
-            log.info(f"📄 使用现有页面: {self.page.url}")
-            return self.page
-
-        if create_if_needed:
-            self.page = self.context.new_page()
-            log.info("📄 创建新页面")
-            return self.page
-
-        log.error("❌ 没有可用的页面")
-        return None
+        self.page = self.context.new_page()
+        self.toutiao_tab = self.page
+        log.info("📄 已创建新 tab")
+        return self.page
 
     def open_home(self):
         """打开头条首页"""
@@ -194,6 +188,23 @@ class ToutiaoBrowser:
         human_delay(2, 3)
         log.info("✅ 页面已打开")
         return True
+
+    def cleanup_tabs(self):
+        """安全关闭自己创建的所有 tab"""
+        if not self.context:
+            return
+        for tab_name in ['publish_tab', 'toutiao_tab']:
+            tab = getattr(self, tab_name, None)
+            if not tab:
+                continue
+            try:
+                if tab in self.context.pages:
+                    tab.close()
+                    log.info(f"  🗑️ 已关闭 {tab_name}")
+                else:
+                    log.info(f"  ℹ️ {tab_name} 已被自动关闭，跳过")
+            except Exception as e:
+                log.warning(f"  ⚠️ 关闭 {tab_name} 异常: {e}，跳过")
 
     def close(self):
         """关闭连接"""
