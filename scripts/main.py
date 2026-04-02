@@ -217,8 +217,8 @@ def main():
         return 1
     finally:
         if not keep_open:
-            log.info("\n⏳ 等待 50-60s 后清理资源...")
-            human_delay(50, 60)
+            log.info("\n⏳ 等待 5-6s 后清理资源...")
+            human_delay(5, 6)
         browser.cleanup_tabs()
         browser.close()
 
